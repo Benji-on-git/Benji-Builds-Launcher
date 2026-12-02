@@ -1,0 +1,31 @@
+﻿# Compiled applications
+build/
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+
+# Development environment
+.vs/
+*.user
+*.suo
+
+# Temporary files
+*.log
+*.tmp
+*.bak
+*.zip
+
+# Secrets and credentials
+.env
+.env.*
+secrets/
+credentials/
+*.pfx
+*.pem
+*.key
+
+# Local application data
+backups/
+downloads/
