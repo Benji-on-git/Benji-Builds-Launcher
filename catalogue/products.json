@@ -1,0 +1,32 @@
+﻿{
+    "catalogueVersion": 1,
+    "products": [
+        {
+            "id": "vircap",
+            "name": "VirCap",
+            "category": "Video & Streaming",
+            "description": "Lightweight network video capture and broadcasting tools for content creators.",
+            "status": "Public Beta",
+            "version": "",
+            "available": false
+        },
+        {
+            "id": "voicemod-activators",
+            "name": "Voicemod Activators",
+            "category": "Stream Deck Extensions",
+            "description": "Enhanced voice activation controls with toggle and momentary activation modes.",
+            "status": "Coming Soon",
+            "version": "0.1.0-beta",
+            "available": false
+        },
+        {
+            "id": "audio-clips",
+            "name": "Audio Clips",
+            "category": "Stream Deck Extensions",
+            "description": "Audio clip controls designed for Stream Deck.",
+            "status": "In Development",
+            "version": "",
+            "available": false
+        }
+    ]
+}

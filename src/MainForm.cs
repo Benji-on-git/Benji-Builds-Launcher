@@ -1,0 +1,370 @@
+﻿using System;
+using System.IO;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace BenjiBuilds.Launcher
+{
+    public class MainForm : Form
+    {
+        private readonly Color background =
+            Color.FromArgb(20, 20, 24);
+
+        private readonly Color sidebarColor =
+            Color.FromArgb(15, 15, 19);
+
+        private readonly Color cardColor =
+            Color.FromArgb(35, 35, 43);
+
+        private readonly Color accent =
+            Color.FromArgb(105, 85, 235);
+
+        private Panel sidebar;
+        private Panel content;
+        private ProductCatalogue catalogue;
+        private string catalogueError;
+
+        public MainForm()
+        {
+            Text = "Benji Builds Launcher";
+            Size = new Size(1100, 750);
+            MinimumSize = new Size(950, 650);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = background;
+            ForeColor = Color.White;
+            Font = new Font("Segoe UI", 10);
+
+            LoadCatalogue();
+            BuildInterface();
+            ShowHome();
+        }
+
+        private void LoadCatalogue()
+        {
+            try
+            {
+                string path = Path.Combine(
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    "catalogue", "products.json");
+
+                catalogue = CatalogueEngine.Load(path);
+            }
+            catch (Exception ex)
+            {
+                catalogueError = ex.Message;
+            }
+        }
+
+        private void BuildInterface()
+        {
+            sidebar = new Panel();
+            sidebar.Dock = DockStyle.Left;
+            sidebar.Width = 220;
+            sidebar.BackColor = sidebarColor;
+
+            content = new Panel();
+            content.Dock = DockStyle.Fill;
+            content.BackColor = background;
+            content.AutoScroll = true;
+
+            Controls.Add(content);
+            Controls.Add(sidebar);
+
+            PictureBox logo = new PictureBox();
+            logo.Location = new Point(50, 20);
+            logo.Size = new Size(120, 120);
+            logo.SizeMode = PictureBoxSizeMode.Zoom;
+
+            string logoPath = Path.Combine(
+                AppDomain.CurrentDomain.BaseDirectory,
+                "resources", "BenjiBuilds.png");
+
+            if (File.Exists(logoPath))
+            {
+                using (Image image = Image.FromFile(logoPath))
+                    logo.Image = new Bitmap(image);
+            }
+
+            sidebar.Controls.Add(logo);
+
+            Label brand = new Label();
+            brand.Text = "BENJI BUILDS";
+            brand.Font = new Font(
+                "Segoe UI", 16, FontStyle.Bold);
+            brand.TextAlign = ContentAlignment.MiddleCenter;
+            brand.Location = new Point(0, 145);
+            brand.Size = new Size(220, 40);
+            sidebar.Controls.Add(brand);
+
+            AddNavigation("Home", 210, ShowHome);
+            AddNavigation("Catalogue", 260, ShowCatalogue);
+
+            AddNavigation("My Apps", 310, delegate
+            {
+                ShowPlaceholder(
+                    "My Apps",
+                    "Installation management is not connected yet.");
+            });
+
+            AddNavigation("Updates", 360, delegate
+            {
+                ShowPlaceholder(
+                    "Updates",
+                    "Automatic updates are planned for a later phase.");
+            });
+
+            AddNavigation("Account", 410, delegate
+            {
+                ShowPlaceholder(
+                    "Account",
+                    "Account and licensing services are not connected.");
+            });
+
+            AddNavigation("Settings", 460, delegate
+            {
+                ShowPlaceholder(
+                    "Settings",
+                    "Launcher preferences will be added later.");
+            });
+
+            Label version = new Label();
+            version.Text = "v0.1.0 - Development Preview";
+            version.Font = new Font("Segoe UI", 8);
+            version.ForeColor = Color.Gray;
+            version.Dock = DockStyle.Bottom;
+            version.Height = 40;
+            version.TextAlign = ContentAlignment.MiddleCenter;
+            sidebar.Controls.Add(version);
+        }
+
+        private void AddNavigation(
+            string title, int y, Action action)
+        {
+            Button button = new Button();
+            button.Text = title;
+            button.Location = new Point(12, y);
+            button.Size = new Size(196, 44);
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.MouseOverBackColor = cardColor;
+            button.BackColor = sidebarColor;
+            button.ForeColor = Color.White;
+            button.TextAlign = ContentAlignment.MiddleLeft;
+            button.Padding = new Padding(15, 0, 0, 0);
+            button.Cursor = Cursors.Hand;
+
+            button.Click += delegate
+            {
+                action();
+            };
+
+            sidebar.Controls.Add(button);
+        }
+
+        private void ClearContent()
+        {
+            while (content.Controls.Count > 0)
+                content.Controls[0].Dispose();
+
+            content.AutoScrollPosition = new Point(0, 0);
+        }
+
+        private void AddHeading(
+            string title, string subtitle)
+        {
+            Label heading = new Label();
+            heading.Text = title;
+            heading.Font = new Font(
+                "Segoe UI", 24, FontStyle.Bold);
+            heading.Location = new Point(30, 25);
+            heading.Size = new Size(650, 50);
+            content.Controls.Add(heading);
+
+            Label description = new Label();
+            description.Text = subtitle;
+            description.ForeColor = Color.Silver;
+            description.Location = new Point(33, 85);
+            description.Size = new Size(650, 50);
+            content.Controls.Add(description);
+        }
+
+        private void ShowHome()
+        {
+            ClearContent();
+
+            AddHeading(
+                "Welcome to Benji Builds",
+                "Independent software. Built for creators.");
+
+            Label featured = new Label();
+            featured.Text = "Featured Applications";
+            featured.Font = new Font(
+                "Segoe UI", 15, FontStyle.Bold);
+            featured.Location = new Point(30, 145);
+            featured.Size = new Size(650, 35);
+            content.Controls.Add(featured);
+
+            DisplayProducts(195);
+        }
+
+        private void ShowCatalogue()
+        {
+            ClearContent();
+
+            AddHeading(
+                "Application Catalogue",
+                "Discover software developed by Benji Builds.");
+
+            DisplayProducts(145);
+        }
+
+        private void DisplayProducts(int startY)
+        {
+            if (catalogue == null)
+            {
+                Label error = new Label();
+                error.Text = "Catalogue unavailable: " +
+                    catalogueError;
+                error.ForeColor = Color.OrangeRed;
+                error.Location = new Point(30, startY);
+                error.Size = new Size(650, 80);
+                content.Controls.Add(error);
+                return;
+            }
+
+            int y = startY;
+
+            foreach (Product product in catalogue.products)
+            {
+                AddProductCard(product, y);
+                y += 145;
+            }
+        }
+
+        private void AddProductCard(Product product, int y)
+        {
+            Panel card = new Panel();
+            card.Location = new Point(30, y);
+            card.Size = new Size(
+                Math.Max(620, content.ClientSize.Width - 65),
+                130);
+
+            card.Anchor = AnchorStyles.Top |
+                AnchorStyles.Left | AnchorStyles.Right;
+
+            card.BackColor = cardColor;
+
+            Label name = new Label();
+            name.Text = product.name;
+            name.Font = new Font(
+                "Segoe UI", 16, FontStyle.Bold);
+            name.Location = new Point(20, 12);
+            name.Size = new Size(420, 35);
+            card.Controls.Add(name);
+
+            Label description = new Label();
+            description.Text = product.description;
+            description.ForeColor = Color.Silver;
+            description.Location = new Point(22, 50);
+            description.Size = new Size(
+                card.Width - 210, 45);
+
+            description.Anchor = AnchorStyles.Top |
+                AnchorStyles.Left | AnchorStyles.Right;
+
+            card.Controls.Add(description);
+
+            Label status = new Label();
+            status.Text = product.status;
+            status.ForeColor = Color.FromArgb(165, 150, 255);
+            status.Location = new Point(22, 100);
+            status.Size = new Size(300, 22);
+            card.Controls.Add(status);
+
+            Button details = CreateActionButton(
+                "View Details", 135);
+
+            details.Location = new Point(
+                card.Width - 155, 45);
+
+            details.Anchor = AnchorStyles.Top |
+                AnchorStyles.Right;
+
+            details.Click += delegate
+            {
+                ShowProduct(product);
+            };
+
+            card.Controls.Add(details);
+            content.Controls.Add(card);
+        }
+
+        private Button CreateActionButton(
+            string title, int width)
+        {
+            Button button = new Button();
+            button.Text = title;
+            button.Size = new Size(width, 40);
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 0;
+            button.BackColor = accent;
+            button.ForeColor = Color.White;
+            button.Cursor = Cursors.Hand;
+            return button;
+        }
+
+        private void ShowProduct(Product product)
+        {
+            ClearContent();
+
+            AddHeading(product.name, product.category);
+
+            Label description = new Label();
+            description.Text = product.description;
+            description.Location = new Point(33, 145);
+            description.Size = new Size(620, 85);
+            description.ForeColor = Color.Silver;
+            content.Controls.Add(description);
+
+            Label status = new Label();
+            status.Text = "Status: " + product.status;
+            status.Location = new Point(33, 245);
+            status.Size = new Size(620, 30);
+            content.Controls.Add(status);
+
+            Label version = new Label();
+            version.Text = "Version: " +
+                (String.IsNullOrEmpty(product.version)
+                    ? "Not specified" : product.version);
+
+            version.Location = new Point(33, 285);
+            version.Size = new Size(620, 30);
+            content.Controls.Add(version);
+
+            Button install = CreateActionButton(
+                "Install - Unavailable", 220);
+
+            install.Location = new Point(33, 340);
+            install.Enabled = false;
+            content.Controls.Add(install);
+
+            Button back = CreateActionButton(
+                "Back to Catalogue", 180);
+
+            back.Location = new Point(33, 405);
+            back.Click += delegate
+            {
+                ShowCatalogue();
+            };
+
+            content.Controls.Add(back);
+        }
+
+        private void ShowPlaceholder(
+            string title, string message)
+        {
+            ClearContent();
+            AddHeading(title, message);
+        }
+    }
+}
