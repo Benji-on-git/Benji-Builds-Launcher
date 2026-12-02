@@ -1,0 +1,27 @@
+﻿{
+    "extension":  "Voicemod Activators",
+    "extensionVersion":  "0.1.0-beta",
+    "author":  "Benji",
+    "platform":  "Windows",
+    "pluginId":  "net.voicemod.windowsdesktop",
+    "pluginVersion":  "6.0.8",
+    "sdkVersion":  2,
+    "hashAlgorithm":  "SHA256",
+    "files":  [
+                  {
+                      "path":  "actions/voiceChanger/voiceChanger.js",
+                      "originalHash":  "A09A6E7EAEDF48AAD3E874B61CF7B4760BC4DEC62B4117998C21A55D3ABFEDC0",
+                      "modifiedHash":  "00DDC28A4C1836F791C68547190420E0036F63B53280D0A90DF294135C61B070"
+                  },
+                  {
+                      "path":  "actions/voiceChanger/property-inspector/inspector.html",
+                      "originalHash":  "2EC7BCB7DFD95425764F748A242F4053934B742870F227ABAB3F98D1CA485EA0",
+                      "modifiedHash":  "9D51180D6EB295FEA731EE5ECDCAC5834CD555ACE0FCB2D33495EB6FBBB27220"
+                  },
+                  {
+                      "path":  "actions/voiceChanger/property-inspector/inspector.js",
+                      "originalHash":  "0817DA58DBC8BE94BB55D2AA1977A11A409C734A8DD2C90C68D70744D6CD47C3",
+                      "modifiedHash":  "AEC48B5DC22F2B767A384FD48F25DA49E7A408C74A160F4D3657C5BC191A3858"
+                  }
+              ]
+}

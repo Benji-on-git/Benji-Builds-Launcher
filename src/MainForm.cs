@@ -305,6 +305,7 @@ namespace BenjiBuilds.Launcher
 
         private void ShowProduct(Product product)
         {
+            if (product.id == "voicemod-activators") { ShowActivators(); return; }
             ClearContent();
 
             AddHeading(product.name, product.category);
@@ -388,6 +389,7 @@ namespace BenjiBuilds.Launcher
             AddOperationButton("Recover pending", 33, 135, 180, delegate { MessageBox.Show(this, Lifecycle.Recover()); ShowInstalled(); });
             RunAction(delegate {
                 int y = 200;
+                if (ActivatorsLifecycle.Inspect().Installed) { AddOperationButton("Voicemod Activators", 33, y, 240, ShowActivators); y += 65; }
                 foreach (InstallationRecord record in Lifecycle.Installed())
                 {
                     InstallationRecord item = record;
@@ -404,6 +406,27 @@ namespace BenjiBuilds.Launcher
                     y += 105;
                 }
             });
+        }
+
+        private void ShowActivators()
+        {
+            ClearContent();
+            AddHeading("Voicemod Activators", "Private development preview - Stream Deck extension");
+            ActivatorStatus state = ActivatorsLifecycle.Inspect();
+            Label info = new Label();
+            info.Location = new Point(33, 145); info.Size = new Size(620, 160);
+            info.Text = "Voicemod: " + (state.Voice ? "Detected" : "Not detected") + "\r\nStream Deck: " + (state.Deck ? "Detected" : "Not detected") + "\r\nOfficial plugin: " + (state.Plugin ? "Detected" : "Not detected") + "\r\nCompatibility: " + (state.Compatible ? "Verified" : "Not verified") + "\r\nStatus: " + (state.Installed ? (state.Active ? "Active" : "Installed / inactive") : "Not installed") + "\r\n" + state.Detail;
+            content.Controls.Add(info);
+            CheckBox active = new CheckBox(); active.Text = "Activate Voicemod Activators"; active.Location = new Point(33, 320); active.Size = new Size(350, 35); active.Checked = state.Active;
+            active.Enabled = state.Installed && state.Restorable && (state.Active || (state.Voice && state.Deck && state.Compatible));
+            active.CheckedChanged += delegate { bool desired = active.Checked; RunAction(delegate { ActivatorsLifecycle.SetActive(desired); }); ShowActivators(); };
+            content.Controls.Add(active);
+            Button install = CreateActionButton(state.Installed ? "Uninstall" : "Install", 180); install.Location = new Point(33, 370);
+            install.Enabled = state.Installed ? state.Restorable : state.Voice && state.Deck && state.Plugin && state.Compatible;
+            install.Click += delegate { if (MessageBox.Show(this, "Close Stream Deck completely before continuing. Proceed?", "Voicemod Activators", MessageBoxButtons.YesNo) != DialogResult.Yes) return; RunAction(delegate { if(state.Installed) ActivatorsLifecycle.Uninstall(); else ActivatorsLifecycle.Install(); }); ShowActivators(); };
+            content.Controls.Add(install);
+            AddOperationButton("Refresh", 230, 370, 120, ShowActivators);
+            AddOperationButton("Back to Catalogue", 33, 430, 180, ShowCatalogue);
         }
 
         private void ShowPlaceholder(
