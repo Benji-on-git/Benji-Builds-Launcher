@@ -21,6 +21,8 @@ namespace BenjiBuilds.Launcher
         public string RecoveryDetails { get; set; }
         public string LastSuccessfulStage { get; set; }
         public DateTime? FailedAtUtc { get; set; }
+        public bool RecoveryCommitPrepared { get; set; }
+        public DateTime? RecoveryCommitPreparedAtUtc { get; set; }
     }
 
     public static class TransactionJournal
@@ -41,6 +43,56 @@ namespace BenjiBuilds.Launcher
                    stage == "Recovered" ||
                    stage == "RolledBack" ||
                    stage == "Cancelled";
+        }
+
+        private static bool IsRecoveryCommitStage(string stage)
+        {
+            return stage == "Staging" ||
+                   stage == "Verified" ||
+                   stage == "Committing";
+        }
+
+        // Caller must hold the managed installation transaction
+        // lock and verify staged files before recording intent.
+
+        public static TransactionRecord PrepareRecoveryCommit(
+            string journalRoot,
+            string transactionId)
+        {
+            TransactionRecord record =
+                Load(journalRoot, transactionId);
+
+            if (IsTerminal(record.Stage))
+                throw new InvalidOperationException(
+                    "Resolved transactions cannot prepare recovery.");
+
+            string effectiveStage =
+                record.Stage == "RecoveryRequired"
+                ? record.LastSuccessfulStage
+                : record.Stage;
+
+            if (!IsRecoveryCommitStage(effectiveStage))
+                throw new InvalidOperationException(
+                    "Transaction stage does not permit recovery commit.");
+
+            // Idempotent: preserve the first recovery intent
+            // timestamp and avoid unnecessary journal writes.
+
+            if (record.RecoveryCommitPrepared)
+                return record;
+
+            DateTime now = GetJournalUtcNow();
+
+            record.RecoveryCommitPrepared = true;
+            record.RecoveryCommitPreparedAtUtc = now;
+            record.UpdatedAtUtc = now;
+
+            // Preserve original stage and failure history.
+            // No application files are modified here.
+
+            Save(journalRoot, record, false);
+
+            return record;
         }
 
         public static TransactionRecord ResolveRecovery(
@@ -165,6 +217,30 @@ namespace BenjiBuilds.Launcher
             if (!ValidStages.Contains(record.Stage))
                 throw new InvalidDataException(
                     "Invalid transaction stage.");
+
+            if (record.RecoveryCommitPrepared !=
+                record.RecoveryCommitPreparedAtUtc.HasValue)
+                throw new InvalidDataException(
+                    "Recovery commit intent timestamp mismatch.");
+
+            if (record.RecoveryCommitPrepared)
+            {
+                string intentStage =
+                    record.Stage == "RecoveryRequired"
+                    ? record.LastSuccessfulStage
+                    : record.Stage;
+
+                if (!IsTerminal(record.Stage) &&
+                    !IsRecoveryCommitStage(intentStage))
+                    throw new InvalidDataException(
+                        "Recovery commit intent conflicts with journal stage.");
+
+                if (record.Stage == "Prepared" ||
+                    record.Stage == "Cancelled" ||
+                    record.Stage == "Completed")
+                    throw new InvalidDataException(
+                        "Invalid recovery commit intent state.");
+            }
 
             if (record.LastSuccessfulStage != null)
             {
@@ -336,6 +412,15 @@ namespace BenjiBuilds.Launcher
         {
             TransactionRecord record =
                 Load(journalRoot, transactionId);
+
+            // Once recovery commit intent exists, ordinary
+            // installation advancement must not overwrite
+            // the original transaction history.
+
+            if (record.RecoveryCommitPrepared &&
+                nextStage != "RecoveryRequired")
+                throw new InvalidOperationException(
+                    "Recovery commit must be resolved through recovery.");
 
             if (!CanTransition(record.Stage, nextStage))
                 throw new InvalidOperationException(
