@@ -18,10 +18,75 @@ namespace BenjiBuilds.Launcher
         public DateTime CreatedAtUtc { get; set; }
         public DateTime UpdatedAtUtc { get; set; }
         public string LastError { get; set; }
+        public string RecoveryDetails { get; set; }
+        public string LastSuccessfulStage { get; set; }
+        public DateTime? FailedAtUtc { get; set; }
     }
 
     public static class TransactionJournal
     {
+        private static DateTime GetJournalUtcNow()
+        {
+            DateTime now = DateTime.UtcNow;
+
+            long ticks = now.Ticks -
+                (now.Ticks % TimeSpan.TicksPerMillisecond);
+
+            return new DateTime(ticks, DateTimeKind.Utc);
+        }
+
+        public static bool IsTerminal(string stage)
+        {
+            return stage == "Completed" ||
+                   stage == "Recovered" ||
+                   stage == "RolledBack" ||
+                   stage == "Cancelled";
+        }
+
+        public static TransactionRecord ResolveRecovery(
+            string journalRoot,
+            string transactionId,
+            string outcome,
+            string recoveryDetails)
+        {
+            TransactionRecord record =
+                Load(journalRoot, transactionId);
+
+            if (IsTerminal(record.Stage))
+                throw new InvalidOperationException(
+                    "Transaction has already been resolved.");
+
+            if (outcome != "Recovered" &&
+                outcome != "RolledBack" &&
+                outcome != "Cancelled")
+                throw new InvalidOperationException(
+                    "Invalid recovery outcome.");
+
+            if (String.IsNullOrWhiteSpace(recoveryDetails))
+                throw new ArgumentException(
+                    "Recovery details are required.");
+
+            if (outcome == "Cancelled" &&
+                record.Stage != "Prepared")
+                throw new InvalidOperationException(
+                    "Only prepared transactions can be cancelled.");
+
+            if (outcome == "Recovered" &&
+                record.Stage == "Prepared")
+                throw new InvalidOperationException(
+                    "Prepared transaction cannot be recovered as installed.");
+
+            record.Stage = outcome;
+
+            record.RecoveryDetails = recoveryDetails;
+
+            record.UpdatedAtUtc = GetJournalUtcNow();
+
+            Save(journalRoot, record, false);
+
+            return record;
+        }
+
         private static readonly HashSet<string> ValidStages =
             new HashSet<string>(StringComparer.Ordinal)
             {
@@ -32,6 +97,9 @@ namespace BenjiBuilds.Launcher
                 "FilesCommitted",
                 "Registered",
                 "Completed",
+                "Recovered",
+                "RolledBack",
+                "Cancelled",
                 "RecoveryRequired"
             };
 
@@ -97,6 +165,27 @@ namespace BenjiBuilds.Launcher
             if (!ValidStages.Contains(record.Stage))
                 throw new InvalidDataException(
                     "Invalid transaction stage.");
+
+            if (record.LastSuccessfulStage != null)
+            {
+                string stage = record.LastSuccessfulStage;
+
+                if (stage != "Prepared" &&
+                    stage != "Staging" &&
+                    stage != "Verified" &&
+                    stage != "Committing" &&
+                    stage != "FilesCommitted" &&
+                    stage != "Registered" &&
+                    stage != "Completed")
+                    throw new InvalidDataException(
+                        "Invalid last successful transaction stage.");
+
+                if (!IsTerminal(record.Stage) &&
+                    record.Stage != "RecoveryRequired" &&
+                    record.Stage != stage)
+                    throw new InvalidDataException(
+                        "Transaction stage history mismatch.");
+            }
         }
 
         private static void Save(
@@ -157,7 +246,7 @@ namespace BenjiBuilds.Launcher
             string productName,
             string productVersion)
         {
-            DateTime now = DateTime.UtcNow;
+            DateTime now = GetJournalUtcNow();
 
             TransactionRecord record =
                 new TransactionRecord
@@ -170,6 +259,7 @@ namespace BenjiBuilds.Launcher
                     ProductName = productName,
                     ProductVersion = productVersion,
                     Stage = "Prepared",
+                    LastSuccessfulStage = "Prepared",
                     CreatedAtUtc = now,
                     UpdatedAtUtc = now
                 };
@@ -207,7 +297,7 @@ namespace BenjiBuilds.Launcher
             string current,
             string next)
         {
-            if (current == "Completed")
+            if (IsTerminal(current))
                 return false;
 
             if (next == "RecoveryRequired")
@@ -252,9 +342,25 @@ namespace BenjiBuilds.Launcher
                     "Invalid transaction transition: " +
                     record.Stage + " -> " + nextStage);
 
+            DateTime now = GetJournalUtcNow();
+
+            if (nextStage == "RecoveryRequired")
+            {
+                if (record.Stage != "RecoveryRequired")
+                {
+                    record.LastSuccessfulStage = record.Stage;
+                    record.FailedAtUtc = now;
+                    record.LastError = error;
+                }
+            }
+            else
+            {
+                record.LastSuccessfulStage = nextStage;
+                record.LastError = error;
+            }
+
             record.Stage = nextStage;
-            record.LastError = error;
-            record.UpdatedAtUtc = DateTime.UtcNow;
+            record.UpdatedAtUtc = now;
 
             Save(journalRoot, record, false);
 
@@ -279,7 +385,7 @@ namespace BenjiBuilds.Launcher
                 TransactionRecord record =
                     Load(journalRoot, id);
 
-                if (record.Stage != "Completed")
+                if (!IsTerminal(record.Stage))
                     pending.Add(record);
             }
 
