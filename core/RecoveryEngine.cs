@@ -299,6 +299,20 @@ namespace BenjiBuilds.Launcher
                 result.RecoveryCommitPrepared =
                     transaction.RecoveryCommitPrepared;
 
+                // Installation recovery must never interpret
+                // another operation as an installation.
+
+                if (!String.Equals(
+                    transaction.Operation,
+                    "Install",
+                    StringComparison.Ordinal))
+                    return Decide(
+                        result,
+                        "ManualReview",
+                        "Recovery is not implemented for operation: " +
+                        transaction.Operation);
+
+
                 if (TransactionJournal.IsTerminal(
                     transaction.Stage))
                     return Decide(

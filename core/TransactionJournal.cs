@@ -62,6 +62,10 @@ namespace BenjiBuilds.Launcher
             TransactionRecord record =
                 Load(journalRoot, transactionId);
 
+            if (record.Operation != "Install")
+                throw new InvalidOperationException(
+                    "Recovery commit intent is restricted to installation.");
+
             if (IsTerminal(record.Stage))
                 throw new InvalidOperationException(
                     "Resolved transactions cannot prepare recovery.");
@@ -104,6 +108,10 @@ namespace BenjiBuilds.Launcher
             TransactionRecord record =
                 Load(journalRoot, transactionId);
 
+            if (record.Operation != "Install")
+                throw new InvalidOperationException(
+                    "Uninstallation recovery resolution is not implemented.");
+
             if (IsTerminal(record.Stage))
                 throw new InvalidOperationException(
                     "Transaction has already been resolved.");
@@ -139,21 +147,60 @@ namespace BenjiBuilds.Launcher
             return record;
         }
 
-        private static readonly HashSet<string> ValidStages =
-            new HashSet<string>(StringComparer.Ordinal)
-            {
-                "Prepared",
-                "Staging",
-                "Verified",
-                "Committing",
-                "FilesCommitted",
-                "Registered",
-                "Completed",
-                "Recovered",
-                "RolledBack",
-                "Cancelled",
-                "RecoveryRequired"
-            };
+        private static readonly string[] InstallStages =
+        {
+            "Prepared",
+            "Staging",
+            "Verified",
+            "Committing",
+            "FilesCommitted",
+            "Registered",
+            "Completed"
+        };
+
+        private static readonly string[] UninstallStages =
+        {
+            "Prepared",
+            "OwnershipVerified",
+            "Quarantining",
+            "Quarantined",
+            "RegistryRemoved",
+            "CleanupPending",
+            "Completed"
+        };
+
+        private static string[] GetOperationStages(
+            string operation)
+        {
+            if (operation == "Install")
+                return InstallStages;
+
+            if (operation == "Uninstall")
+                return UninstallStages;
+
+            throw new InvalidDataException(
+                "Unsupported transaction operation.");
+        }
+
+        private static bool IsNormalStage(
+            string operation,
+            string stage)
+        {
+            return Array.IndexOf(
+                GetOperationStages(operation),
+                stage) >= 0;
+        }
+
+        private static bool IsValidStage(
+            string operation,
+            string stage)
+        {
+            return IsNormalStage(operation, stage) ||
+                   stage == "RecoveryRequired" ||
+                   stage == "Recovered" ||
+                   stage == "RolledBack" ||
+                   stage == "Cancelled";
+        }
 
         private static string GetJournalPath(
             string journalRoot,
@@ -189,12 +236,12 @@ namespace BenjiBuilds.Launcher
                 throw new InvalidDataException(
                     "Invalid transaction ID.");
 
-            if (!String.Equals(
-                record.Operation,
-                "Install",
-                StringComparison.Ordinal))
+            GetOperationStages(record.Operation);
+
+            if (record.Operation == "Uninstall" &&
+                record.RecoveryCommitPrepared)
                 throw new InvalidDataException(
-                    "Unsupported transaction operation.");
+                    "Installation recovery intent is not valid for uninstallation.");
 
             if (String.IsNullOrWhiteSpace(record.ProductId) ||
                 !System.Text.RegularExpressions.Regex.IsMatch(
@@ -214,7 +261,7 @@ namespace BenjiBuilds.Launcher
                 throw new InvalidDataException(
                     "Invalid product version.");
 
-            if (!ValidStages.Contains(record.Stage))
+            if (!IsValidStage(record.Operation, record.Stage))
                 throw new InvalidDataException(
                     "Invalid transaction stage.");
 
@@ -246,13 +293,7 @@ namespace BenjiBuilds.Launcher
             {
                 string stage = record.LastSuccessfulStage;
 
-                if (stage != "Prepared" &&
-                    stage != "Staging" &&
-                    stage != "Verified" &&
-                    stage != "Committing" &&
-                    stage != "FilesCommitted" &&
-                    stage != "Registered" &&
-                    stage != "Completed")
+                if (!IsNormalStage(record.Operation, stage))
                     throw new InvalidDataException(
                         "Invalid last successful transaction stage.");
 
@@ -322,6 +363,23 @@ namespace BenjiBuilds.Launcher
             string productName,
             string productVersion)
         {
+            return Create(
+                journalRoot,
+                productId,
+                productName,
+                productVersion,
+                "Install");
+        }
+
+        public static TransactionRecord Create(
+            string journalRoot,
+            string productId,
+            string productName,
+            string productVersion,
+            string operation)
+        {
+            GetOperationStages(operation);
+
             DateTime now = GetJournalUtcNow();
 
             TransactionRecord record =
@@ -330,7 +388,7 @@ namespace BenjiBuilds.Launcher
                     JournalVersion = 1,
                     TransactionId =
                         Guid.NewGuid().ToString("N"),
-                    Operation = "Install",
+                    Operation = operation,
                     ProductId = productId,
                     ProductName = productName,
                     ProductVersion = productVersion,
@@ -370,6 +428,7 @@ namespace BenjiBuilds.Launcher
         }
 
         private static bool CanTransition(
+            string operation,
             string current,
             string next)
         {
@@ -379,29 +438,15 @@ namespace BenjiBuilds.Launcher
             if (next == "RecoveryRequired")
                 return true;
 
-            switch (current)
-            {
-                case "Prepared":
-                    return next == "Staging";
+            string[] stages =
+                GetOperationStages(operation);
 
-                case "Staging":
-                    return next == "Verified";
+            int index =
+                Array.IndexOf(stages, current);
 
-                case "Verified":
-                    return next == "Committing";
-
-                case "Committing":
-                    return next == "FilesCommitted";
-
-                case "FilesCommitted":
-                    return next == "Registered";
-
-                case "Registered":
-                    return next == "Completed";
-
-                default:
-                    return false;
-            }
+            return index >= 0 &&
+                   index < stages.Length - 1 &&
+                   stages[index + 1] == next;
         }
 
         public static TransactionRecord Advance(
@@ -422,7 +467,7 @@ namespace BenjiBuilds.Launcher
                 throw new InvalidOperationException(
                     "Recovery commit must be resolved through recovery.");
 
-            if (!CanTransition(record.Stage, nextStage))
+            if (!CanTransition(record.Operation, record.Stage, nextStage))
                 throw new InvalidOperationException(
                     "Invalid transaction transition: " +
                     record.Stage + " -> " + nextStage);
