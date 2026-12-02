@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 using System.Collections.Generic;
@@ -27,6 +27,72 @@ namespace BenjiBuilds.Launcher
     public static class InstallationRegistry
     {
         private static readonly object SyncRoot = new object();
+
+        private sealed class RegistryMutex : IDisposable
+        {
+            private readonly System.Threading.Mutex mutex;
+            private bool ownsMutex;
+
+            public RegistryMutex(string registryPath)
+            {
+                string fullPath = Path.GetFullPath(registryPath);
+
+                byte[] hash;
+
+                using (System.Security.Cryptography.SHA256 sha =
+                    System.Security.Cryptography.SHA256.Create())
+                {
+                    hash = sha.ComputeHash(
+                        System.Text.Encoding.UTF8.GetBytes(
+                            fullPath.ToUpperInvariant()));
+                }
+
+                string token = BitConverter.ToString(hash)
+                    .Replace("-", "");
+
+                mutex = new System.Threading.Mutex(
+                    false,
+                    @"Local\BenjiBuilds.Registry." + token);
+
+                try
+                {
+                    ownsMutex = mutex.WaitOne(
+                        TimeSpan.FromSeconds(30));
+
+                    if (!ownsMutex)
+                    {
+                        throw new TimeoutException(
+                            "Registry is busy. Please try again.");
+                    }
+                }
+                catch (System.Threading.AbandonedMutexException)
+                {
+                    ownsMutex = true;
+                }
+                catch
+                {
+                    mutex.Dispose();
+                    throw;
+                }
+            }
+
+            public void Dispose()
+            {
+                try
+                {
+                    if (ownsMutex)
+                    {
+                        mutex.ReleaseMutex();
+                        ownsMutex = false;
+                    }
+                }
+                finally
+                {
+                    mutex.Dispose();
+                }
+            }
+        }
+
 
         private static string Normalize(string path)
         {
@@ -181,6 +247,7 @@ namespace BenjiBuilds.Launcher
                 result.InstallPath,
                 true);
 
+            using (new RegistryMutex(registryPath))
             lock (SyncRoot)
             {
                 RegistryDocument document =
@@ -216,6 +283,7 @@ namespace BenjiBuilds.Launcher
         public static List<InstallationRecord> GetAll(
             string registryPath, string managedRoot)
         {
+            using (new RegistryMutex(registryPath))
             lock (SyncRoot)
             {
                 return Load(registryPath, managedRoot).installations;
@@ -227,6 +295,7 @@ namespace BenjiBuilds.Launcher
             string managedRoot,
             string productId)
         {
+            using (new RegistryMutex(registryPath))
             lock (SyncRoot)
             {
                 RegistryDocument document =
@@ -245,6 +314,7 @@ namespace BenjiBuilds.Launcher
             string managedRoot,
             string productId)
         {
+            using (new RegistryMutex(registryPath))
             lock (SyncRoot)
             {
                 RegistryDocument document =
