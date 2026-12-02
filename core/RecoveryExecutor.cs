@@ -81,11 +81,134 @@ namespace BenjiBuilds.Launcher
                             false);
 
                     if (result.Action == "ResumeInstallation")
-                        return Finish(
-                            result,
-                            "Deferred",
-                            "Staging recovery execution is not yet enabled.",
-                            false);
+                    {
+                        if (!inspection.StagingExists ||
+                            inspection.FinalExists ||
+                            inspection.RegistryExists ||
+                            !inspection.MetadataVerified ||
+                            !inspection.OwnershipVerified ||
+                            !inspection.FilesVerified)
+                            throw new InvalidDataException(
+                                "Staged recovery conditions are not satisfied.");
+
+                        TransactionRecord stagedTransaction =
+                            TransactionJournal.Load(
+                                journalRoot,
+                                transactionId);
+
+                        string stagingPath =
+                            PackageManager.ResolveSafePath(
+                                managedRoot,
+                                ".staging-" +
+                                stagedTransaction.TransactionId);
+
+                        string destinationPath =
+                            PackageManager.ResolveSafePath(
+                                managedRoot,
+                                stagedTransaction.ProductId);
+
+                        PackageManifest stagedManifest =
+                            TransactionMetadata.Load(
+                                journalRoot,
+                                transactionId);
+
+                        InstallationOwnership.Validate(
+                            stagingPath,
+                            stagedTransaction);
+
+                        PackageManager.ValidatePackage(
+                            stagingPath,
+                            stagedManifest);
+
+                        // Persist intent BEFORE moving anything.
+                        // Preserve the original failure history.
+
+                        bool alreadyPrepared =
+                            stagedTransaction.RecoveryCommitPrepared;
+
+                        stagedTransaction =
+                            TransactionJournal.PrepareRecoveryCommit(
+                                journalRoot,
+                                transactionId);
+
+                        if (!alreadyPrepared)
+                            result.ChangesMade = true;
+
+                        if (!stagedTransaction.RecoveryCommitPrepared)
+                            throw new InvalidDataException(
+                                "Recovery commit intent was not persisted.");
+
+                        // Reinspect after the durable journal write.
+                        // Never overwrite an existing destination.
+
+                        inspection = RecoveryEngine.Inspect(
+                            managedRoot,
+                            registryPath,
+                            journalRoot,
+                            transactionId);
+
+                        if (inspection.RecommendedAction !=
+                                "ResumeInstallation" ||
+                            !inspection.RecoveryCommitPrepared ||
+                            !inspection.StagingExists ||
+                            inspection.FinalExists ||
+                            inspection.RegistryExists ||
+                            !inspection.MetadataVerified ||
+                            !inspection.OwnershipVerified ||
+                            !inspection.FilesVerified)
+                            return Finish(
+                                result,
+                                "ManualReview",
+                                "Pre-commit verification failed: " +
+                                inspection.Reason,
+                                false);
+
+                        if (Directory.Exists(destinationPath) ||
+                            File.Exists(destinationPath))
+                            throw new IOException(
+                                "Recovery destination already exists.");
+
+                        // Both directories are under the same
+                        // managed root. Move without overwriting.
+
+                        Directory.Move(
+                            stagingPath,
+                            destinationPath);
+
+                        result.ChangesMade = true;
+
+                        // If interrupted after the move, the
+                        // persistent intent allows the next
+                        // recovery attempt to recognize it.
+
+                        inspection = RecoveryEngine.Inspect(
+                            managedRoot,
+                            registryPath,
+                            journalRoot,
+                            transactionId);
+
+                        if (inspection.RecommendedAction !=
+                                "CompleteRegistration" ||
+                            !inspection.RecoveryCommitPrepared ||
+                            !inspection.FinalExists ||
+                            inspection.StagingExists ||
+                            inspection.RegistryExists ||
+                            !inspection.MetadataVerified ||
+                            !inspection.OwnershipVerified ||
+                            !inspection.FilesVerified)
+                            return Finish(
+                                result,
+                                "ManualReview",
+                                "Post-commit verification failed: " +
+                                inspection.Reason,
+                                false);
+
+                        // Continue through the existing verified
+                        // registration and finalization logic.
+
+                        result.Action =
+                            inspection.RecommendedAction;
+                    }
 
                     TransactionRecord transaction =
                         TransactionJournal.Load(
@@ -96,6 +219,12 @@ namespace BenjiBuilds.Launcher
                         transaction.Stage == "RecoveryRequired"
                         ? transaction.LastSuccessfulStage
                         : transaction.Stage;
+
+                    bool recoveryCommitAuthorized =
+                        transaction.RecoveryCommitPrepared &&
+                        (effectiveStage == "Staging" ||
+                         effectiveStage == "Verified" ||
+                         effectiveStage == "Committing");
 
                     if (result.Action == "Cancel")
                     {
@@ -128,7 +257,8 @@ namespace BenjiBuilds.Launcher
                         // recorded Registered is contradictory.
                         // Preserve that state for manual review.
 
-                        if (effectiveStage != "Committing" &&
+                        if (!recoveryCommitAuthorized &&
+                            effectiveStage != "Committing" &&
                             effectiveStage != "FilesCommitted")
                             return Finish(
                                 result,
@@ -229,7 +359,8 @@ namespace BenjiBuilds.Launcher
 
                     if (result.Action == "FinalizeJournal")
                     {
-                        if (effectiveStage != "Committing" &&
+                        if (!recoveryCommitAuthorized &&
+                            effectiveStage != "Committing" &&
                             effectiveStage != "FilesCommitted" &&
                             effectiveStage != "Registered")
                             return Finish(

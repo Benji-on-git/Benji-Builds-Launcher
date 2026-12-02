@@ -10,6 +10,7 @@ namespace BenjiBuilds.Launcher
         public string ProductId { get; set; }
         public string JournalStage { get; set; }
         public string LastSuccessfulStage { get; set; }
+        public bool RecoveryCommitPrepared { get; set; }
 
         public bool StagingExists { get; set; }
         public bool FinalExists { get; set; }
@@ -295,6 +296,9 @@ namespace BenjiBuilds.Launcher
                 result.LastSuccessfulStage =
                     transaction.LastSuccessfulStage;
 
+                result.RecoveryCommitPrepared =
+                    transaction.RecoveryCommitPrepared;
+
                 if (TransactionJournal.IsTerminal(
                     transaction.Stage))
                     return Decide(
@@ -418,7 +422,18 @@ namespace BenjiBuilds.Launcher
                         "Staging directory conflicts with journal stage.");
                 }
 
-                if (effectiveStage != "Committing" &&
+                // A persisted recovery commit intent permits
+                // a verified final directory even when the
+                // original failure occurred before Committing.
+
+                bool recoveryCommitAuthorized =
+                    transaction.RecoveryCommitPrepared &&
+                    (effectiveStage == "Staging" ||
+                     effectiveStage == "Verified" ||
+                     effectiveStage == "Committing");
+
+                if (!recoveryCommitAuthorized &&
+                    effectiveStage != "Committing" &&
                     effectiveStage != "FilesCommitted" &&
                     effectiveStage != "Registered")
                     return Decide(
