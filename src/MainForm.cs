@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Drawing;
 using System.Windows.Forms;
@@ -23,6 +23,8 @@ namespace BenjiBuilds.Launcher
         private Panel content;
         private ProductCatalogue catalogue;
         private string catalogueError;
+        private ManagedLifecycle lifecycle;
+        private ManagedLifecycle Lifecycle { get { if (lifecycle == null) lifecycle = new ManagedLifecycle(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BenjiBuilds", "Launcher")); return lifecycle; } }
 
         public MainForm()
         {
@@ -99,20 +101,8 @@ namespace BenjiBuilds.Launcher
             AddNavigation("Home", 210, ShowHome);
             AddNavigation("Catalogue", 260, ShowCatalogue);
 
-            AddNavigation("My Apps", 310, delegate
-            {
-                ShowPlaceholder(
-                    "My Apps",
-                    "Installation management is not connected yet.");
-            });
-
-            AddNavigation("Updates", 360, delegate
-            {
-                ShowPlaceholder(
-                    "Updates",
-                    "Automatic updates are planned for a later phase.");
-            });
-
+            AddNavigation("My Apps", 310, ShowInstalled);
+            AddNavigation("Updates", 360, ShowInstalled);
             AddNavigation("Account", 410, delegate
             {
                 ShowPlaceholder(
@@ -342,10 +332,11 @@ namespace BenjiBuilds.Launcher
             content.Controls.Add(version);
 
             Button install = CreateActionButton(
-                "Install - Unavailable", 220);
+                "Install local package", 220);
 
             install.Location = new Point(33, 340);
-            install.Enabled = false;
+            install.Enabled = product.id == "vircap";
+            install.Click += delegate { ChoosePackage(product.id, false); };
             content.Controls.Add(install);
 
             Button back = CreateActionButton(
@@ -358,6 +349,61 @@ namespace BenjiBuilds.Launcher
             };
 
             content.Controls.Add(back);
+        }
+
+        private void RunAction(Action action)
+        {
+            try { UseWaitCursor = true; action(); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Operation stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            finally { UseWaitCursor = false; }
+        }
+
+        private void ChoosePackage(string id, bool update)
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Select a trusted extracted package containing manifest.json";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                if (MessageBox.Show(this, "Only use packages you trust. Package signatures are not checked in this preview. Continue?", "Local package", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                RunAction(delegate {
+                    if (update) MessageBox.Show(this, "Previous version retained at: " + Lifecycle.Update(dialog.SelectedPath, id));
+                    else Lifecycle.Install(dialog.SelectedPath, id);
+                    ShowInstalled();
+                });
+            }
+        }
+
+        private void AddOperationButton(string label, int x, int y, int width, Action action)
+        {
+            Button button = CreateActionButton(label, width);
+            button.Location = new Point(x, y);
+            button.Click += delegate { RunAction(action); };
+            content.Controls.Add(button);
+        }
+
+        private void ShowInstalled()
+        {
+            ClearContent();
+            AddHeading("My Apps & Updates", "Local package preview. Removed versions are retained on disk.");
+            AddOperationButton("Recover pending", 33, 135, 180, delegate { MessageBox.Show(this, Lifecycle.Recover()); ShowInstalled(); });
+            RunAction(delegate {
+                int y = 200;
+                foreach (InstallationRecord record in Lifecycle.Installed())
+                {
+                    InstallationRecord item = record;
+                    Label label = new Label();
+                    label.Text = item.ProductName + "  " + item.Version;
+                    label.Location = new Point(33, y); label.Size = new Size(620, 30);
+                    content.Controls.Add(label);
+                    AddOperationButton("Launch", 33, y + 35, 110, delegate { Lifecycle.Launch(item.ProductId); });
+                    AddOperationButton("Update", 153, y + 35, 110, delegate { ChoosePackage(item.ProductId, true); });
+                    AddOperationButton("Remove", 273, y + 35, 110, delegate {
+                        if (MessageBox.Show(this, "Remove this application from the launcher? Files will be retained in quarantine.", "Confirm removal", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                        MessageBox.Show(this, "Files retained at: " + Lifecycle.Remove(item.ProductId)); ShowInstalled();
+                    });
+                    y += 105;
+                }
+            });
         }
 
         private void ShowPlaceholder(

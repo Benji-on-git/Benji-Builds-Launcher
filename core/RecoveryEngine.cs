@@ -36,7 +36,7 @@ namespace BenjiBuilds.Launcher
             return result;
         }
 
-        private static void ValidatePathAncestry(string path)
+        internal static void ValidatePathAncestry(string path)
         {
             string current = Path.GetFullPath(path);
 
@@ -96,7 +96,7 @@ namespace BenjiBuilds.Launcher
             return true;
         }
 
-        private static void VerifyInventory(
+        internal static void VerifyInventory(
             string applicationRoot,
             PackageManifest manifest)
         {
@@ -180,7 +180,7 @@ namespace BenjiBuilds.Launcher
             }
         }
 
-        private static bool RegistryMatches(
+        internal static bool RegistryMatches(
             InstallationRecord registered,
             TransactionRecord transaction,
             PackageManifest manifest,
